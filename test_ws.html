@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<body>
+    <h2>Bảng điều khiển Phát lại (Playback) UAV</h2>
+    <button onclick="startPlayback()" style="padding: 10px; background: #007bff; color: white; border: none; cursor: pointer;">Bắt đầu Tua lại</button>
+    <ul id="messages" style="font-family: monospace;"></ul>
+
+    <script>
+        function startPlayback() {
+            var messages = document.getElementById('messages');
+            messages.innerHTML = "<li>Đang kết nối để tải dữ liệu lịch sử...</li>";
+            
+            // Kết nối vào đường hầm Playback
+            var ws = new WebSocket("ws://localhost:8000/ws/telemetry/playback");
+            
+            ws.onmessage = function(event) {
+                var data = JSON.parse(event.data);
+                var message = document.createElement('li');
+                
+                // Nếu là thông báo hệ thống thì in màu đỏ, nếu là tọa độ thì in bình thường
+                if (data.message) {
+                    message.innerHTML = `<b style="color: red;">[HỆ THỐNG] ${data.message}</b>`;
+                } else {
+                    message.innerHTML = `[PHÁT LẠI] Vĩ độ: ${data.lat}, Kinh độ: ${data.lon}, Thời gian: ${data.timestamp}`;
+                }
+                messages.appendChild(message); // Nối tiếp xuống dưới để giống lịch sử
+            };
+        }
+    </script>
+</body>
+</html>

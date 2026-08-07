@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<head><title>Màn hình của TV4/TV6</title></head>
+<body>
+    <h2>Dữ liệu UAV trực tiếp</h2>
+    <div id="messages" style="background: black; color: lime; padding: 10px; font-family: monospace;"></div>
+    
+    <script>
+        var ws = new WebSocket("ws://localhost:8000/ws/telemetry");
+        var messages = document.getElementById('messages');
+        ws.onmessage = function(event) {
+            messages.innerHTML += "<p>> Nhận tọa độ mới: " + event.data + "</p>";
+        };
+    </script>
+</body>
+</html>

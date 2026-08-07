@@ -1,0 +1,11 @@
+# Bỏ qua môi trường ảo Python
+venv/
+env/
+
+# Bỏ qua các file cache và hệ thống
+__pycache__/
+*.pyc
+
+# Bỏ qua file cơ sở dữ liệu test cục bộ (để không bị đẩy lịch sử test lên mạng)
+*.db
+*.sqlite3
