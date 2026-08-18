@@ -1,5 +1,6 @@
 import asyncio
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Depends
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import List, Optional
 from sqlalchemy import create_engine, Column, Integer, Float, String
@@ -50,6 +51,15 @@ def get_db():
 # PHẦN 3: FASTAPI & WEBSOCKET
 # ==========================================
 app = FastAPI(title="UAV RTK Backend Server")
+# Cấu hình CORS để mở cửa cho mạng LAN (TV4) kết nối
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Chấp nhận mọi IP gọi tới
+    allow_credentials=True,
+    allow_methods=["*"],  # Cho phép mọi phương thức HTTP (GET, POST,...)
+    allow_headers=["*"],
+)
+# ----------------------------------
 
 class ConnectionManager:
     def __init__(self):
@@ -82,32 +92,6 @@ class TelemetryData(BaseModel):
     fix_status: int = Field(...)
     num_sats: int = Field(..., ge=0)
 
-class ConnectionManager:
-    def __init__(self):
-        self.active_connections: List[WebSocket] = []
-
-    async def connect(self, websocket: WebSocket):
-        await websocket.accept()
-        self.active_connections.append(websocket)
-
-    def disconnect(self, websocket: WebSocket):
-        self.active_connections.remove(websocket)
-
-    async def broadcast(self, message: dict):
-        for connection in self.active_connections:
-            await connection.send_json(message)
-
-manager = ConnectionManager()
-
-@app.websocket("/ws/telemetry")
-async def websocket_endpoint(websocket: WebSocket):
-    await manager.connect(websocket)
-    try:
-        while True:
-            await websocket.receive_text()
-    except WebSocketDisconnect:
-        manager.disconnect(websocket)
-
 # ==========================================
 # PHẦN 4: API TIẾP NHẬN & GHI CSDL (Cập nhật)
 # ==========================================
@@ -115,31 +99,29 @@ async def websocket_endpoint(websocket: WebSocket):
 async def receive_telemetry(data: TelemetryData, db: Session = Depends(get_db)):
     data_dict = data.dict()
     
-    # 1. Phát sóng qua WebSocket (Thời gian thực)
-    await manager.broadcast(data_dict)
-    
-    # 2. Ghi vào CSDL SQLite
+    # 1. Ghi vào CSDL SQLite
     db_record = TelemetryRecord(**data_dict)
     db.add(db_record)
     db.commit() # Chốt lưu vào ổ cứng
     db.refresh(db_record)
-    # Đóng gói dữ liệu vừa nhận thành JSON
+    
+    # 2. Đóng gói dữ liệu vừa nhận thành JSON
     live_data = {
-        "id": new_record.id,
-        "lat": new_record.lat,
-        "lon": new_record.lon,
-        "alt": new_record.alt,
-        "timestamp": new_record.timestamp,
-        "fix_status": new_record.fix_status,
-        "num_sats": new_record.num_sats
+        "id": db_record.id,
+        "lat": db_record.lat,
+        "lon": db_record.lon,
+        "alt": db_record.alt,
+        "timestamp": db_record.timestamp,
+        "fix_status": db_record.fix_status,
+        "num_sats": db_record.num_sats
     }
     
-    # Phát sóng trực tiếp cho tất cả các giao diện đang mở
+    # 3. Phát sóng trực tiếp cho tất cả các giao diện đang mở
     await manager.broadcast(live_data)
 
     return {
         "status": "success",
-        "message": "Đã nhận, phát sóng và lưu CSDL thành công",
+        "message": "Đã nhận, lưu CSDL và phát sóng thành công",
         "data_id": db_record.id
     }
 
@@ -189,6 +171,7 @@ async def get_telemetry_geojson(db: Session = Depends(get_db)):
         "type": "FeatureCollection",
         "features": features
     }
+
 @app.get("/api/telemetry/csv")
 async def export_telemetry_csv(
     start_time: Optional[str] = None, 
@@ -224,6 +207,7 @@ async def export_telemetry_csv(
     response = StreamingResponse(iter([stream.getvalue()]), media_type="text/csv")
     response.headers["Content-Disposition"] = "attachment; filename=uav_telemetry_export.csv"
     return response
+
 @app.get("/api/telemetry/stats")
 async def get_telemetry_stats(db: Session = Depends(get_db)):
     """Thống kê tổng quan dữ liệu toàn bộ phiên bay"""
@@ -253,6 +237,7 @@ async def get_telemetry_stats(db: Session = Depends(get_db)):
             "so_ve_tinh_nhieu_nhat": max_sats
         }
     }
+
 @app.websocket("/ws/telemetry/live")
 async def websocket_live_endpoint(websocket: WebSocket):
     """Kênh phát sóng trực tiếp tọa độ UAV"""
@@ -263,6 +248,7 @@ async def websocket_live_endpoint(websocket: WebSocket):
             data = await websocket.receive_text()
     except WebSocketDisconnect:
         manager.disconnect(websocket)
+
 @app.websocket("/ws/telemetry/playback")
 async def websocket_playback_endpoint(websocket: WebSocket, db: Session = Depends(get_db)):
     """Kênh phát lại (Playback) quỹ đạo bay lịch sử"""
